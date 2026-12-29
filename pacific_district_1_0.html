@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#101820">
+<title>PACIFIC DISTRICT 1.0</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101820;font-family:Arial,sans-serif;touch-action:none;color:#fff}
+#renderCanvas{width:100%;height:100%;display:block;touch-action:none;outline:none}
+#loading{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(140deg,#101820,#244c56);z-index:20;text-align:center;padding:24px}
+#loading h1{letter-spacing:4px;font-size:clamp(24px,5vw,42px);margin:0 0 10px}#loading p{color:#c6d9d9}
+#hud{position:fixed;inset:0;pointer-events:none;display:none}
+.panel{background:#0b1c23d9;border:1px solid #ffffff24;border-radius:13px;padding:10px 13px;backdrop-filter:blur(8px);box-shadow:0 5px 20px #0005}
+#mission{position:absolute;top:12px;left:12px;max-width:min(64vw,360px);font-size:13px;line-height:1.45}
+#mission b{display:block;color:#79e1cf;letter-spacing:1.5px;font-size:10px;margin-bottom:4px}
+#stats{position:absolute;top:12px;right:12px;text-align:right;font-weight:bold;font-size:14px}
+#minimap{position:absolute;right:12px;top:84px;width:116px;height:116px;border-radius:50%;background:#122a30dd;border:2px solid #b9d4cf;overflow:hidden}
+#mapdot{position:absolute;width:9px;height:9px;border-radius:50%;background:#ffca62;left:53px;top:53px;box-shadow:0 0 9px #ffca62}
+#hint{position:absolute;left:50%;top:18%;transform:translateX(-50%);font-size:13px;text-align:center;white-space:nowrap}
+#controls{position:absolute;bottom:max(18px,env(safe-area-inset-bottom));left:0;right:0;height:150px;pointer-events:none}
+#stick{position:absolute;left:22px;bottom:5px;width:118px;height:118px;border-radius:50%;background:#d6f5f333;border:2px solid #e6ffff88;pointer-events:auto;touch-action:none}
+#knob{position:absolute;width:48px;height:48px;border-radius:50%;left:33px;top:33px;background:#efffffdf;box-shadow:0 3px 15px #0008}
+.btn{pointer-events:auto;touch-action:none;position:absolute;border:1px solid #ffffff66;background:#102d37dd;color:white;border-radius:50%;width:66px;height:66px;font-size:11px;font-weight:bold}
+#action{right:20px;bottom:24px;width:78px;height:78px;background:#e34c70}
+#run{right:112px;bottom:30px}#cam{right:190px;bottom:30px}
+#enter{right:112px;bottom:105px;display:none}
+#help{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);font-size:10px;color:#e5eeeeaa;white-space:nowrap}
+#toast{position:absolute;top:45%;left:50%;transform:translate(-50%,-50%);background:#07151de8;padding:12px 18px;border-radius:10px;display:none;text-align:center}
+#rotate{display:none;position:fixed;inset:0;z-index:30;background:#101820;color:white;place-items:center;text-align:center;padding:25px}
+@media(orientation:portrait){#rotate{display:grid}}
+</style>
+</head>
+<body>
+<canvas id="renderCanvas"></canvas>
+<div id="loading"><div><h1>PACIFIC DISTRICT</h1><p>Загрузка города и игровых систем…</p><div id="loadmsg">Инициализация 3D</div></div></div>
+<div id="rotate">Поверни телефон горизонтально, чтобы играть.</div>
+<div id="hud">
+ <div id="mission" class="panel"><b>АКТИВНОЕ ЗАДАНИЕ · 01</b><span id="missionText">Найди автомобиль у набережной и доберись до пирса.</span></div>
+ <div id="stats" class="panel"><div id="cash">$5,500</div><div style="font-size:11px;color:#a9c8c8">09:55 · CLEAR</div></div>
+ <div id="minimap"><div id="mapdot"></div></div>
+ <div id="hint" class="panel">Исследуй город · Подойди к автомобилю</div>
+ <div id="controls">
+  <div id="stick"><div id="knob"></div></div>
+  <button class="btn" id="run">RUN</button><button class="btn" id="cam">CAM</button>
+  <button class="btn" id="enter">ENTER</button><button class="btn" id="action">ACTION</button>
+  <div id="help">Левый стик — движение · ACTION — взаимодействие</div>
+ </div>
+ <div id="toast"></div>
+</div>
+<script src="https://cdn.babylonjs.com/babylon.js"></script>
+<script>
+(() => {
+const canvas=document.getElementById('renderCanvas'), loading=document.getElementById('loading');
+const loadmsg=document.getElementById('loadmsg'), hud=document.getElementById('hud');
+if(!window.BABYLON){loadmsg.textContent='Не удалось загрузить 3D-движок. Проверь интернет и обнови страницу.';return;}
+const B= BABYLON, engine=new B.Engine(canvas,true,{preserveDrawingBuffer:false, stencil:true, antialias:true, powerPreference:"high-performance"});
+engine.setHardwareScalingLevel(Math.min(1.35,Math.max(1,window.devicePixelRatio/1.5)));
+const scene=new B.Scene(engine); scene.clearColor=new B.Color4(.56,.73,.77,1); scene.collisionsEnabled=true;
+scene.fogMode=B.Scene.FOGMODE_EXP2;scene.fogDensity=.0018;scene.fogColor=new B.Color3(.56,.72,.74);
+const camera=new B.FollowCamera("follow",new B.Vector3(0,5,-10),scene);camera.radius=9;camera.heightOffset=3.1;camera.rotationOffset=180;camera.cameraAcceleration=.045;camera.maxCameraSpeed=8;camera.lowerRadiusLimit=5;camera.upperRadiusLimit=15;camera.attachControl(canvas,true);
+const light=new B.HemisphericLight("sky",new B.Vector3(0,1,0),scene);light.intensity=.82;
+const sun=new B.DirectionalLight("sun",new B.Vector3(-.45,-1,.3),scene);sun.position=new B.Vector3(60,100,-30);sun.intensity=1.15;
+const shadow=new B.ShadowGenerator(1024,sun);shadow.useBlurExponentialShadowMap=true;shadow.blurKernel=16;
+const mat=(name,color,rough=.8,metal=0)=>{let m=new B.StandardMaterial(name,scene);m.diffuseColor=B.Color3.FromHexString(color);m.specularColor=new B.Color3(.18,.18,.18);m.roughness=rough;m.metallic=metal;return m};
+const asphalt=mat('asphalt','#343b40'), sidewalk=mat('sidewalk','#9b9d99'), white=mat('paint','#e7e4dc'), yellow=mat('yellow','#e4b94e'), glass=mat('glass','#315665',.25,.25), concrete=mat('concrete','#a9aaa4'), palmMat=mat('palm','#285b42'), trunkMat=mat('trunk','#806044'), grass=mat('grass','#6c8760'), ocean=mat('ocean','#287d91',.25,.15), dark=mat('rubber','#17191b'), skin=mat('skin','#bd8d6b'), shirt=mat('shirt','#d2d0c8'), blue=mat('blue','#294c67'), red=mat('red','#a83d35'), chrome=mat('chrome','#aeb8bc',.25,.7);
+function box(name,x,y,z,w,h,d,m,parent=scene){let o=B.MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},scene);o.position.set(x,y,z);o.material=m;if(parent)o.parent=parent;o.checkCollisions=true;return o}
+function cyl(name,x,y,z,diam,height,m,parent=scene){let o=B.MeshBuilder.CreateCylinder(name,{diameter:diam,height,tessellation:12},scene);o.position.set(x,y,z);o.material=m;if(parent)o.parent=parent;return o}
+function ground(name,x,z,w,d,m){let o=B.MeshBuilder.CreateGround(name,{width:w,height:d,subdivisions:2},scene);o.position.set(x,0,z);o.material=m;o.checkCollisions=true;return o}
+ground('city-ground',0,0,180,180,grass);
+ground('ocean',0,77,180,28,ocean);
+ground('beach',0,60,180,12,mat('sand','#c9b58b'));
+ground('main-road',0,0,180,18,asphalt);
+ground('cross-road',-38,-8,14,145,asphalt);
+ground('parallel-road',42,-12,12,135,asphalt);
+for(let z=-85;z<80;z+=12){box('lane-dash',0,.025,z,0.22,.03,5,white);box('lane-dash',-38,.025,z,0.22,.03,5,white);box('lane-dash',42,.025,z,0.22,.03,5,white);}
+for(let x=-88;x<=88;x+=12){box('curb',x,.12,-10,.22,.24,145,concrete);box('curb',x,.12,10,.22,.24,145,concrete);}
+function palm(x,z,s=1){cyl('palm-trunk',x,2.2*s,z,.55*s,4.4*s,trunkMat);for(let i=0;i<7;i++){let a=i*Math.PI*2/7;let f=box('palm-leaf',x+Math.cos(a)*1.35*s,4.25*s,z+Math.sin(a)*1.35*s,2.8*s,.13*s,.42*s,palmMat);f.rotation.y=-a;f.rotation.z=-.28*Math.cos(a)}}
+function building(x,z,w,d,h,seed){let colors=['#d0c8b6','#b7c5c3','#c7b7a8','#a9b7bd','#d7d0c1'];let wall=mat('building'+seed,colors[seed%colors.length]);box('building',x,h/2,z,w,h,d,wall);for(let y=2;y<h-1;y+=2.3){for(let xx=-w/2+1;xx<w/2-1;xx+=2.4){box('window',x+xx,y,z-d/2-.025,1.45,1.25,.06,glass);box('window-frame',x+xx,y-.68,z-d/2-.07,1.55,.08,.09,concrete)}}box('roof-edge',x,h+.15,z,w+.4,.3,d+.4,concrete);}
+// Dense blocks and landmarks around the 180m district.
+let seed=0;
+for(let z=-72;z<=48;z+=24){for(let x=-78;x<=78;x+=26){if(Math.abs(x)<18&&Math.abs(z)<24)continue;if(z>52)continue;let w=13+(seed%3)*2,d=12+(seed%2)*3,h=8+(seed%5)*4;building(x,z,w,d,h,seed++);}}
+for(let x=-78;x<=78;x+=13){palm(x,14,.9);palm(x,54,.85)}
+// marina promenade, piers, benches, lights, signage
+for(let x=-65;x<=65;x+=13){box('pier-plank',x,.22,66,10,.4,7,mat('wood'+x,'#886d50'));cyl('pier-post',x-4,.7,62,.3,1.4,trunkMat);cyl('pier-post',x+4,.7,62,.3,1.4,trunkMat);}
+for(let z=-65;z<58;z+=18){cyl('streetlight-pole',-10,3.5,z,.16,7,dark);box('streetlight-head',-10,7,z,.9,.15,.35,yellow);cyl('streetlight-pole',10,3.5,z,.16,7,dark);box('streetlight-head',10,7,z,.9,.15,.35,yellow);}
+for(let z=-50;z<55;z+=18){box('bench-seat',-16,.65,z,2.4,.18,.7,trunkMat);box('bench-back',-16,1.1,z-.28,2.4,.9,.15,trunkMat);}
+function makeCar(name,x,z,color,police=false){let root=new B.TransformNode(name,scene);root.position.set(x,.15,z);root.rotation.y=Math.PI;
+let body=box(name+' body',0,.72,0,2.1,.75,4.2,mat(name+' paint',color,.35,.25),root);
+let cabin=box(name+' cabin',0,1.36,-.15,1.7,.75,2.15,glass,root);
+box(name+' hood',0,1.0,1.35,1.9,.22,1.25,mat(name+' hood',color,.35),root);
+box(name+' roof',0,1.78,-.25,1.55,.12,1.55,mat(name+' roof',color,.35),root);
+for(let side of [-1,1])for(let zz of [-1.35,1.35]){let wheel=cyl(name+' wheel',side*1.08,.48,zz,.78,.34,dark,root);wheel.rotation.z=Math.PI/2;let hub=cyl(name+' hub',side*1.27,.48,zz,.36,.36,chrome,root);hub.rotation.z=Math.PI/2;}
+for(let side of [-1,1]){box('headlight',side*.68,.82,2.12,.42,.22,.08,white,root);box('tail-light',side*.72,.83,-2.12,.42,.22,.08,red,root)}
+if(police){box('lightbar',0,1.95,0,1.2,.16,.3,red,root);box('lightbar-blue',.35,2.05,0,.35,.12,.3,blue,root)}
+root.metadata={speed:0,car:true};return root}
+const cars=[makeCar('coupe',5,-2,'#9da5a8'),makeCar('sport',-24,24,'#a73530'),makeCar('sedan',27,-36,'#d6d0c2'),makeCar('police',-48,4,'#252d35',true),makeCar('SUV',55,35,'#b48b45')];
+function person(x,z,shirtMat=shirt){let p=new B.TransformNode('pedestrian',scene);p.position.set(x,0,z);let torso=box('torso',0,1.05,0,.55,.85,.3,shirtMat,p);cyl('head',0,1.72,0,.42,.45,skin,p);for(let s of [-1,1]){let leg=box('leg',s*.16,.43,0,.19,.75,.2,blue,p);let arm=box('arm',s*.38,1.1,0,.16,.65,.17,skin,p);p.metadata={phase:Math.random()*6.28,homeX:x,homeZ:z,dir:Math.random()*6.28};}return p}
+const npcs=[];for(let i=0;i<24;i++){let x=(Math.random()-.5)*110,z=(Math.random()-.5)*105;if(Math.abs(x)<13)x+=18;npcs.push(person(x,z,i%3===0?red:i%3===1?blue:shirt));}
+const player=new B.TransformNode('player',scene);player.position.set(0,0,-18);
+let torso=box('player-body',0,1.05,0,.58,.9,.32,blue,player);let head=cyl('player-head',0,1.78,0,.43,.46,skin,player);let legs=[];
+for(let s of [-1,1]){legs.push(box('player-leg',s*.17,.42,0,.2,.75,.23,dark,player));box('player-arm',s*.39,1.1,0,.17,.68,.18,skin,player);}
+camera.lockedTarget=player;
+const state={car:null,cam:false,run:false,joyX:0,joyY:0,heading:0,mission:false,action:false};
+function toast(t){let el=document.getElementById('toast');el.textContent=t;el.style.display='block';clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.style.display='none',2300)}
+function nearCar(){let best=null,dist=4.5;for(let c of cars){let d=B.Vector3.Distance(player.position,c.position);if(d<dist){dist=d;best=c}}return best}
+function interact(){if(state.car){state.car=null;player.setEnabled(true);player.position.addInPlace(new B.Vector3(2,0,0));camera.lockedTarget=player;toast('Вы вышли из автомобиля');return}
+let c=nearCar();if(c){state.car=c;player.setEnabled(false);camera.lockedTarget=c;toast('Вы сели в автомобиль');}else{toast('Подойдите ближе к автомобилю или объекту');}}
+document.getElementById('action').onclick=interact;
+document.getElementById('enter').onclick=interact;
+document.getElementById('run').onclick=()=>{state.run=!state.run;document.getElementById('run').style.background=state.run?'#287d63':'#102d37dd'};
+document.getElementById('cam').onclick=()=>{state.cam=!state.cam;camera.radius=state.cam?5.5:9;camera.heightOffset=state.cam?2.1:3.1;};
+const stick=document.getElementById('stick'),knob=document.getElementById('knob');let pointer=null;
+function setJoy(e){let r=stick.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),len=Math.hypot(dx,dy),max=42;if(len>max){dx=dx/len*max;dy=dy/len*max}state.joyX=dx/max;state.joyY=-dy/max;knob.style.transform=`translate(${dx}px,${dy}px)`}
+stick.addEventListener('pointerdown',e=>{pointer=e.pointerId;stick.setPointerCapture(pointer);setJoy(e)});
+stick.addEventListener('pointermove',e=>{if(pointer===e.pointerId)setJoy(e)});
+function release(e){if(pointer===e.pointerId){pointer=null;state.joyX=state.joyY=0;knob.style.transform='translate(0,0)'}}
+stick.addEventListener('pointerup',release);stick.addEventListener('pointercancel',release);
+let keys={};window.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key==='e')interact()});window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let last=performance.now(),time=0;
+engine.runRenderLoop(()=>{
+let now=performance.now(),dt=Math.min((now-last)/1000,.04);last=now;time+=dt;
+let ix=state.joyX+(keys.d?1:0)-(keys.a?1:0),iy=state.joyY+(keys.w?1:0)-(keys.s?1:0);
+let moving=Math.hypot(ix,iy)>.08;
+if(state.car){
+let c=state.car;let throttle=iy; c.metadata.speed+=(throttle*13-c.metadata.speed*1.4)*dt;c.metadata.speed=Math.max(-7,Math.min(19,c.metadata.speed));
+c.rotation.y+=ix*dt*(.55+Math.abs(c.metadata.speed)*.045);let forward=new B.Vector3(Math.sin(c.rotation.y),0,Math.cos(c.rotation.y));c.position.addInPlace(forward.scale(c.metadata.speed*dt));
+c.position.x=B.Scalar.Clamp(c.position.x,-85,85);c.position.z=B.Scalar.Clamp(c.position.z,-85,72);
+}else if(moving){
+let forward=new B.Vector3(Math.sin(camera.rotation.y),0,Math.cos(camera.rotation.y));let right=new B.Vector3(forward.z,0,-forward.x);
+let dir=right.scale(ix).add(forward.scale(iy));dir.normalize();let speed=state.run?7.2:3.8;
+player.position.addInPlace(dir.scale(speed*dt));player.rotation.y=Math.atan2(dir.x,dir.z);
+legs.forEach((l,i)=>{l.position.y=.42+Math.sin(time*11+i*Math.PI)*.12;l.rotation.x=Math.sin(time*11+i*Math.PI)*.28});
+}
+for(let i=0;i<npcs.length;i++){let p=npcs[i];let ph=time*.7+p.metadata.phase;p.position.x=p.metadata.homeX+Math.sin(ph)*1.4;p.position.z=p.metadata.homeZ+Math.cos(ph)*1.4;p.rotation.y=Math.atan2(Math.cos(ph),-Math.sin(ph));}
+let target=state.car||player;document.getElementById('enter').style.display=!state.car&&nearCar()?'block':'none';
+document.getElementById('hint').textContent=state.car?'Управляй автомобилем · ACTION — выйти':(nearCar()?'Нажми ACTION, чтобы сесть в автомобиль':'Исследуй город · Найди автомобиль');
+let mx=52+target.position.x*.45,mz=52+target.position.z*.45;document.getElementById('mapdot').style.left=B.Scalar.Clamp(mx,4,104)+'px';document.getElementById('mapdot').style.top=B.Scalar.Clamp(mz,4,104)+'px';
+if(!state.mission&&target.position.z>48){state.mission=true;document.getElementById('missionText').textContent='Ты добрался до пирса. Осмотри набережную и исследуй город.';toast('Задание выполнено · +$500');document.getElementById('cash').textContent='$6,000'}
+scene.render();
+});
+window.addEventListener('resize',()=>engine.resize());
+document.addEventListener('visibilitychange',()=>{if(document.hidden){state.joyX=state.joyY=0}});
+setTimeout(()=>{loading.style.display='none';hud.style.display='block';toast('Добро пожаловать в Pacific District');},900);
+})();
+</script>
+</body></html>
